@@ -11,6 +11,7 @@ import threading
 import wave
 
 SAMPLE_RATE = 16000
+_MODELS: dict = {}  # loaded faster-whisper models, shared by every Transcriber
 
 
 class EndpointDetector:
@@ -98,15 +99,28 @@ class Transcriber:
         self.api_key = api_key
         self._model = None
 
-    def _local(self):
-        if self._model is None:
-            from faster_whisper import WhisperModel
+    def _local(self, force_cpu: bool = False):
+        """Load faster-whisper once per process: GPU if it works, else CPU."""
+        from faster_whisper import WhisperModel
 
-            try:
-                self._model = WhisperModel(self.model_name, device="cuda", compute_type="float16")
-            except Exception:
-                self._model = WhisperModel(self.model_name, device="cpu", compute_type="int8")
-        return self._model
+        key = (self.model_name, force_cpu)
+        if key not in _MODELS:
+            model = None
+            if not force_cpu:
+                try:
+                    model = WhisperModel(self.model_name, device="cuda", compute_type="float16")
+                except Exception:
+                    model = None
+            if model is None:
+                model = WhisperModel(self.model_name, device="cpu", compute_type="int8")
+                key = (self.model_name, True)
+            _MODELS[key] = model
+            _MODELS[(self.model_name, force_cpu)] = model
+        return _MODELS[key]
+
+    def _run_local(self, wav: bytes, force_cpu: bool) -> str:
+        segments, _ = self._local(force_cpu).transcribe(io.BytesIO(wav), language=self.language, vad_filter=True)
+        return " ".join(s.text.strip() for s in segments).strip()
 
     def transcribe(self, wav: bytes) -> str:
         if self.mode == "off":
@@ -121,8 +135,28 @@ class Transcriber:
             kwargs = {"language": self.language} if self.language else {}
             res = OpenAI(api_key=self.api_key).audio.transcriptions.create(model=model, file=f, **kwargs)
             return (res.text or "").strip()
-        segments, _ = self._local().transcribe(io.BytesIO(wav), language=self.language, vad_filter=True)
-        return " ".join(s.text.strip() for s in segments).strip()
+        try:
+            return self._run_local(wav, force_cpu=False)
+        except Exception:
+            # Typical on Windows without NVIDIA CUDA/cuDNN libraries: the GPU model loads but fails
+            # on first use. Fall back to the CPU for the rest of the session.
+            _MODELS.pop((self.model_name, False), None)
+            _MODELS[(self.model_name, False)] = self._local(force_cpu=True)
+            return self._run_local(wav, force_cpu=True)
+
+    def warmup(self) -> None:
+        """Load (and on first run download) the local model ahead of the first voice command."""
+        if self.mode != "local":
+            return
+        import numpy as np
+
+        silence = io.BytesIO()
+        with wave.open(silence, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(SAMPLE_RATE)
+            w.writeframes(np.zeros(SAMPLE_RATE // 2, dtype="int16").tobytes())
+        self.transcribe(silence.getvalue())
 
 
 def speak(text: str) -> None:

@@ -351,3 +351,29 @@ def test_executor_calls_pointer_guard_before_clicking():
     ex.run(Action("drag", {"x1": 1, "y1": 1, "x2": 5, "y2": 5}), f, {})
     ex.run(Action("type_text", {"text": "x"}), f, {})
     assert seen == [(20, 40), (2, 2), (10, 10)]
+
+
+def test_transcriber_caches_model_and_falls_back_to_cpu(monkeypatch):
+    import sys
+    import types
+
+    import nexora.voice as voice
+
+    created = []
+
+    class FakeModel:
+        def __init__(self, name, device, compute_type):
+            created.append(device)
+            self.device = device
+
+        def transcribe(self, audio, language=None, vad_filter=True):
+            if self.device == "cuda":
+                raise RuntimeError("cublas64_12.dll is not found")
+            return [types.SimpleNamespace(text=" merhaba ")], None
+
+    monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=FakeModel))
+    monkeypatch.setattr(voice, "_MODELS", {})
+    tr = voice.Transcriber("local", "small", "tr")
+    assert tr.transcribe(b"") == "merhaba"
+    assert voice.Transcriber("local", "small", "tr").transcribe(b"") == "merhaba"
+    assert created == ["cuda", "cpu"]  # GPU tried once, CPU loaded once, then reused

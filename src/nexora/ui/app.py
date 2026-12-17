@@ -572,18 +572,35 @@ class CommandBar(NeonPanel):
             self._voice_failed(t("didnt_hear"))
             return
         self.voice_win.set_state("transcribing", t("transcribing") + "…")
-        s = self.settings
 
         def work():
             try:
-                from ..voice import Transcriber
-
-                key = s.api_key() if s.provider == "openai" else None
-                text = Transcriber(s.stt, s.stt_model, s.language, api_key=key).transcribe(wav)
+                text = self._transcriber().transcribe(wav)
             except Exception as e:
                 self.bridge.notice.emit(f"STT: {e}")
                 text = ""
             self.bridge.transcript.emit(text)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _transcriber(self):
+        from ..voice import Transcriber
+
+        s = self.settings
+        lang = s.language or ("tr" if detect_language(s.ui_language) == "tr" else "")
+        key = s.api_key() if s.provider == "openai" else None
+        return Transcriber(s.stt, s.stt_model, lang, api_key=key)
+
+    def warm_up_voice(self) -> None:
+        """Prepare speech-to-text in the background so the first voice command is quick."""
+        if self.settings.stt != "local":
+            return
+
+        def work():
+            try:
+                self._transcriber().warmup()
+            except Exception:
+                pass  # voice extras not installed, or offline: the mic button will explain
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -822,4 +839,5 @@ def run_gui(settings: Settings) -> int:
     bar.show()
     bar.place()
     bar.summon()
+    QTimer.singleShot(1500, bar.warm_up_voice)
     return app.exec()
