@@ -9,7 +9,7 @@ hidden = collect_submodules("nexora") + collect_submodules("uiautomation") + [
 a = Analysis(
     ["launcher.py"],
     hiddenimports=hidden,
-    excludes=["faster_whisper", "torch", "ctranslate2"],  # voice extras stay optional
+    excludes=["faster_whisper", "torch", "ctranslate2", "tkinter"],  # voice extras stay optional
 )
 pyz = PYZ(a.pure)
 exe = EXE(

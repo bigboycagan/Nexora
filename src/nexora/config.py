@@ -111,6 +111,7 @@ class Settings:
     stt_model: str = "small"
     language: str = ""  # e.g. "tr"; empty = auto-detect
     speak_replies: bool = False
+    ui_language: str = ""  # "tr" | "en"; empty = follow Windows
     temperature: float = 0.2
     extra: dict = field(default_factory=dict)
 

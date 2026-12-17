@@ -30,3 +30,8 @@ jobs:
       - name: Windows-only modules import
         if: runner.os == 'Windows'
         run: python -c "import uiautomation, nexora.winput, nexora.uia; print('ok')"
+      - name: UI smoke test (offscreen)
+        if: runner.os == 'Windows'
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -c "from PySide6.QtWidgets import QApplication; a=QApplication([]); from nexora.config import Settings; from nexora.ui.app import CommandBar, SettingsDialog; b=CommandBar(Settings()); b.show(); SettingsDialog(Settings(), b); print('ui ok')"

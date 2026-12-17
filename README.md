@@ -18,6 +18,8 @@ and Nexora looks at the screen, then clicks, types and switches apps until the t
 > Nexora is an independent open-source project. It is not affiliated with, endorsed by, or based on code from
 > OpenAI or any other company. Product names mentioned belong to their owners.
 
+<p align="center"><img src="docs/img/working.png" width="760" alt="Nexora asking for approval before a risky click"></p>
+
 🇹🇷 [Türkçe açıklama aşağıda](#türkçe)
 
 ---
@@ -65,9 +67,15 @@ helps them a lot, so keep it on.
 
 ## Use
 
-- **App:** run `nexora` (or `Nexora.exe`). A small bar appears at the top of the screen. `Ctrl+Alt+Space`
-  focuses it from anywhere. Type a task and press Enter, or hold 🎤 and speak. While a task runs you can type
-  a correction ("no, the other file") and it is passed to the agent.
+<p align="center"><img src="docs/img/bar.png" width="700" alt="Nexora command bar"></p>
+
+- **App:** run `nexora` (or `Nexora.exe`). A floating glass command bar appears at the top of the screen. The
+  core orb shows what Nexora is doing: breathing when idle, spinning arcs while thinking, ripples while
+  listening, and a countdown ring while it waits for your approval. While the agent is in control, the
+  edges of the screen glow; the bar and the glow are hidden from the agent's own screenshots. The interface
+  is in Turkish or English and follows your Windows language.
+  Focus the bar from anywhere with `Ctrl+Alt+Space`. Type a task and press Enter, or hold 🎤 and speak.
+  While a task runs you can type a correction ("no, the other file") and it is passed to the agent.
 - **Command line:**
 
 ```powershell
@@ -106,7 +114,7 @@ An agent that controls your mouse and keyboard can do real damage. Nexora tries 
 
 ```powershell
 git clone https://github.com/bigboycagan/Nexora && cd Nexora
-pip install -e ".[dev,voice]"
+pip install -e ".[dev,voice]"   # UI is PySide6 (Qt)
 pytest -q
 ruff check src tests
 pyinstaller packaging/nexora.spec --noconfirm   # builds dist/Nexora.exe
@@ -141,7 +149,9 @@ adlandır"). Nexora ekrana bakar, iş bitene kadar tıklar, yazar ve uygulamalar
 Sonra `nexora setup` ile `ollama`'yı seç. Model araç çağırmıyorsa ⚙ Ayarlar'da "Action format" değerini
 `json` yap.
 
-**Kullanım:** `nexora` (veya `Nexora.exe`) ekranın üstünde küçük bir çubuk açar. `Ctrl+Alt+Space` ile her
+**Kullanım:** `nexora` (veya `Nexora.exe`) ekranın üstünde yarı saydam, neon kenarlı bir komut çubuğu açar.
+Soldaki çekirdek Nexora'nın ne yaptığını gösterir: düşünürken döner, dinlerken dalgalanır, onay beklerken geri
+sayar. Ajan kontrolü aldığında ekranın kenarları parlar. Arayüz Türkçedir. `Ctrl+Alt+Space` ile her
 yerden odaklanır. Görevi yaz ve Enter'a bas. İş sürerken yeni bir not yazarsan ajana iletilir.
 
 Lisans: MIT. Nexora bağımsız bir projedir; OpenAI veya başka bir şirketle bağlantısı yoktur.

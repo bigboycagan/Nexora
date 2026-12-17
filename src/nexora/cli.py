@@ -158,7 +158,7 @@ def main(argv: list[str] | None = None) -> int:
     if words == ["doctor"]:
         return cmd_doctor(s)
     if not words:
-        from .gui import run_gui
+        from .ui import run_gui
 
         run_gui(s)
         return 0
@@ -189,7 +189,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def gui_main() -> None:
-    from .gui import run_gui
+    from .ui import run_gui
 
     run_gui(Settings.load())
 
