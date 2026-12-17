@@ -315,3 +315,39 @@ def test_presets_have_models():
 
     for name, p in PRESETS.items():
         assert p["kind"] in ("openai_responses", "openai_chat", "anthropic"), name
+
+
+# ---------------------------------------------------------------- voice endpointing & pointer guard
+def test_endpoint_detector():
+    from nexora.voice import EndpointDetector
+
+    d = EndpointDetector(silence=1.0, max_wait=5.0)
+    t = 0.0
+    for _ in range(10):  # room noise
+        assert not d.feed(0.005, t)
+        t += 0.05
+    for _ in range(20):  # speech
+        assert not d.feed(0.3, t)
+        t += 0.05
+    stopped = None
+    for _ in range(40):  # silence
+        if d.feed(0.005, t):
+            stopped = t
+            break
+        t += 0.05
+    # last speech at t=1.45, so it should stop ~1.0 s later
+    assert d.heard and stopped is not None and 2.4 <= stopped <= 2.55
+
+    quiet = EndpointDetector(max_wait=2.0)
+    assert not quiet.feed(0.0, 0.0)
+    assert quiet.feed(0.0, 2.1) and not quiet.heard
+
+
+def test_executor_calls_pointer_guard_before_clicking():
+    seen = []
+    ex = Executor(dry_run=True, before_pointer=lambda x, y: seen.append((x, y)))
+    f = Frame(Image.new("RGB", (100, 100)), 0, 0, 0.5)
+    ex.run(Action("click", {"x": 10, "y": 20}), f, {})
+    ex.run(Action("drag", {"x1": 1, "y1": 1, "x2": 5, "y2": 5}), f, {})
+    ex.run(Action("type_text", {"text": "x"}), f, {})
+    assert seen == [(20, 40), (2, 2), (10, 10)]

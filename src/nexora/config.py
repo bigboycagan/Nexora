@@ -106,6 +106,7 @@ class Settings:
     monitor: int = 1  # 1 = primary monitor (mss numbering)
     hotkey_summon: str = "<ctrl>+<alt>+<space>"
     hotkey_stop: str = "<ctrl>+<alt>+x"
+    hotkey_voice: str = "<ctrl>+<alt>+v"  # tap to talk, stops by itself when you pause
     # Voice
     stt: str = "local"  # "local" (faster-whisper) | "openai" | "off"
     stt_model: str = "small"

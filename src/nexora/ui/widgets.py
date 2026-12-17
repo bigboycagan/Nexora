@@ -256,6 +256,13 @@ class IconButton(QAbstractButton):
         p.drawLine(QPointF(-5, -5), QPointF(5, 5))
         p.drawLine(QPointF(5, -5), QPointF(-5, 5))
 
+    def _draw_check(self, p: QPainter, ink: QColor):
+        path = QPainterPath()
+        path.moveTo(-6, 0.5)
+        path.lineTo(-1.5, 5)
+        path.lineTo(6.5, -4.5)
+        p.drawPath(path)
+
     def _draw_min(self, p: QPainter, ink: QColor):
         p.drawLine(QPointF(-5, 0), QPointF(5, 0))
 

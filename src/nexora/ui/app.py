@@ -32,9 +32,15 @@ from ..screen import ScreenCapturer, exclude_window_from_capture
 from . import theme
 from .i18n import detect_language, set_language, t
 from .overlay import EdgeGlow
+from .voice_orb import VoiceOrbWindow
 from .widgets import IconButton, NeonPanel, Orb
 
 BAR_WIDTH = 780
+
+
+def _short(text: str, n: int = 40) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= n else text[: n - 1] + "…"
 
 
 def pretty_hotkey(spec: str) -> str:
@@ -98,7 +104,9 @@ class Bridge(QObject):
     transcript = Signal(str)
     summon = Signal()
     stop = Signal()
+    voice = Signal()
     notice = Signal(str)
+    dodge = Signal(int, int)
 
 
 class CommandBar(NeonPanel):
@@ -120,6 +128,22 @@ class CommandBar(NeonPanel):
         self._countdown_left = 0.0
         self._countdown_total = 0.0
         self._last_activity = 0.0
+        # compact voice mode
+        self.voice_win = VoiceOrbWindow()
+        self.compact = False
+        self._bar_was_visible = True
+        self._detector = None
+        self._last_thought = ""
+        self._voice_poll = QTimer(self)
+        self._voice_poll.setInterval(40)
+        self._voice_poll.timeout.connect(self._poll_voice)
+        # windows the agent's mouse must not hit (physical pixel rects), read from the worker thread
+        self._guard_rects: list[tuple[int, int, int, int]] = []
+        self._dodge_event: threading.Event | None = None
+        self._guard_timer = QTimer(self)
+        self._guard_timer.setInterval(150)
+        self._guard_timer.timeout.connect(self._update_guard_rects)
+        self._guard_timer.start()
 
         self._build()
         self._wire()
@@ -165,7 +189,7 @@ class CommandBar(NeonPanel):
         mid.addWidget(self.input)
         row.addLayout(mid, 1)
 
-        self.mic_btn = IconButton("mic", theme.MAGENTA, tooltip="🎤")
+        self.mic_btn = IconButton("mic", theme.MAGENTA, tooltip=pretty_hotkey(self.settings.hotkey_voice))
         self.send_btn = IconButton("send", theme.CYAN, tooltip=t("send"))
         self.stop_btn = IconButton("stop", theme.RED, tooltip=pretty_hotkey(self.settings.hotkey_stop))
         self.gear_btn = IconButton("gear", theme.VIOLET, tooltip=t("settings"))
@@ -210,6 +234,7 @@ class CommandBar(NeonPanel):
         outer.addWidget(self.feed)
 
         self.hint = QLabel(t("hint", summon=pretty_hotkey(self.settings.hotkey_summon),
+                             voice=pretty_hotkey(self.settings.hotkey_voice),
                              stop=pretty_hotkey(self.settings.hotkey_stop)))
         self.hint.setObjectName("status")
         self.hint.setFont(theme.ui_font(8))
@@ -225,6 +250,10 @@ class CommandBar(NeonPanel):
         b.transcript.connect(self._on_transcript)
         b.summon.connect(self.summon)
         b.stop.connect(self.stop)
+        b.voice.connect(self.toggle_voice)
+        b.dodge.connect(self._dodge)
+        self.voice_win.stop_clicked.connect(self._voice_stop_clicked)
+        self.voice_win.allow_clicked.connect(lambda: self._resolve_prompt(True))
         b.notice.connect(lambda s: self._status(s, theme.AMBER))
         self.input.returnPressed.connect(self.submit)
         self.send_btn.clicked.connect(self.submit)
@@ -232,8 +261,7 @@ class CommandBar(NeonPanel):
         self.gear_btn.clicked.connect(self.open_settings)
         self.min_btn.clicked.connect(self.showMinimized)
         self.close_btn.clicked.connect(QApplication.quit)
-        self.mic_btn.pressed.connect(self._mic_down)
-        self.mic_btn.released.connect(self._mic_up)
+        self.mic_btn.clicked.connect(self.toggle_voice)
         self.prompt_yes.clicked.connect(lambda: self._resolve_prompt(True))
         self.prompt_no.clicked.connect(lambda: self._resolve_prompt(False))
         self.prompt_input.returnPressed.connect(lambda: self._resolve_prompt(True))
@@ -280,6 +308,9 @@ class CommandBar(NeonPanel):
         if state == "idle":
             s = self.settings
             self._status(f"{t('idle')} · {s.provider} · {s.effective_model} · v{__version__}")
+        if self.compact and state in ("thinking", "acting"):
+            text = self._last_thought or (t("thinking") if state == "thinking" else t("acting")) + "…"
+            self.voice_win.set_state(state, text)
 
     # ------------------------------------------------------------ feed
     def _append(self, glyph: str, text: str, color) -> None:
@@ -314,6 +345,10 @@ class CommandBar(NeonPanel):
             self._append("·", s.strip("()"), theme.MUTED)
         else:
             self._append("◇", s, theme.VIOLET)
+            self._last_thought = _short(s)
+            if self.compact:
+                self.voice_win.set_state(self.orb.state if self.orb.state in ("thinking", "acting")
+                                         else "thinking", self._last_thought)
 
     def _collapse_feed(self) -> None:
         if not self._busy():
@@ -344,7 +379,8 @@ class CommandBar(NeonPanel):
             self.open_settings()
             return
         try:
-            executor = Executor(ask_user=self._ask_blocking, action_delay=s.action_delay)
+            executor = Executor(ask_user=self._ask_blocking, action_delay=s.action_delay,
+                                before_pointer=self._before_pointer)
             capturer = ScreenCapturer(monitor=s.monitor, max_side=s.screenshot_max_side)
             self.agent = Agent(s, executor, capturer, confirm=self._confirm_blocking, on_log=self.bridge.log.emit)
         except Exception as e:
@@ -352,6 +388,7 @@ class CommandBar(NeonPanel):
             return
         self._collapse_timer.stop()
         self.feed.clear()
+        self._last_thought = ""
         self._set_state("thinking")
         self.glow.show_on(self.screen())
         agent = self.agent
@@ -367,6 +404,9 @@ class CommandBar(NeonPanel):
         self.glow.hide()
         self._hide_prompt()
         self._set_state("done" if out.success else "error")
+        if self.compact:
+            self.voice_win.set_state("done" if out.success else "error", _short(out.summary, 46))
+            QTimer.singleShot(3500, self._leave_compact)
         self._status(f"{out.summary[:90]}  ·  {t('steps', n=out.steps, s=out.seconds)}",
                      theme.GREEN if out.success else theme.AMBER)
         self._collapse_timer.start(15000)
@@ -407,7 +447,9 @@ class CommandBar(NeonPanel):
         self._set_state("confirm")
         self._status(t("waiting_approval"), theme.AMBER)
         self.glow.colors = theme.STATE_COLORS["confirm"]
-        self.summon()
+        self._prompt_desc = desc
+        if not self.compact:
+            self.summon()
         if mode == "countdown":
             self._countdown_total = self._countdown_left = max(0.5, seconds)
             self._prompt_desc = desc
@@ -416,12 +458,16 @@ class CommandBar(NeonPanel):
         else:
             self.orb.progress = 0
             self.prompt_label.setText(f"<b>{t('confirm_ask')}</b><br>{html.escape(desc)}")
+            if self.compact:
+                self.voice_win.set_state("confirm", t("confirm_short", d=_short(desc, 28)), allow=True)
         self._relayout()
 
     def _countdown_tick(self) -> None:
         self.orb.progress = 1 - self._countdown_left / self._countdown_total
         n = int(self._countdown_left + 0.999)
         self.prompt_label.setText(f"<b>{t('confirm_in', n=n)}</b><br>{html.escape(self._prompt_desc)}")
+        if self.compact:
+            self.voice_win.set_state("confirm", f"{n} · {_short(self._prompt_desc, 30)}", allow=True)
         if self._countdown_left <= 0:
             self._resolve_prompt(True)
             return
@@ -434,6 +480,8 @@ class CommandBar(NeonPanel):
         self.prompt_yes.setText(t("send"))
         self.prompt_row.show()
         self._set_state("confirm")
+        if self.compact:  # a typed answer is needed: bring the bar back
+            self.voice_win.set_state("confirm", t("ask_title") + "…")
         self.summon()
         self.prompt_input.setFocus()
         self._relayout()
@@ -460,28 +508,70 @@ class CommandBar(NeonPanel):
         self.prompt_row.hide()
         self._relayout()
 
-    # ------------------------------------------------------------ voice
-    def _mic_down(self) -> None:
+    # ------------------------------------------------------------ voice (compact orb mode)
+    def toggle_voice(self) -> None:
+        if self.recorder:
+            self._finish_listening()
+        else:
+            self._start_listening()
+
+    def _start_listening(self) -> None:
         try:
-            from ..voice import Recorder
+            from ..voice import EndpointDetector, Recorder
 
             self.recorder = Recorder()
             self.recorder.start()
-            self.mic_btn.active = True
-            self._prev_state = self.orb.state
-            self._set_state("listening")
         except Exception:
             self.recorder = None
+            self.summon()
             self._status(t("voice_missing"), theme.AMBER)
-
-    def _mic_up(self) -> None:
-        if not self.recorder:
             return
+        self._detector = EndpointDetector()
+        self.mic_btn.active = True
+        if not self._busy():
+            self._enter_compact()
+        self.voice_win.set_state("listening", t("listening_short"))
+        if not self.voice_win.isVisible():
+            self.voice_win.appear_near_cursor()
+        self._voice_poll.start()
+
+    def _enter_compact(self) -> None:
+        if not self.compact:
+            self._bar_was_visible = self.isVisible() and not self.isMinimized()
+            self.compact = True
+            self.hide()
+
+    def _leave_compact(self) -> None:
+        if self.recorder or self._busy():
+            return
+        self.voice_win.vanish()
+        if self.compact:
+            self.compact = False
+            if self._bar_was_visible:
+                self.showNormal()
+
+    def _poll_voice(self) -> None:
+        if not self.recorder:
+            self._voice_poll.stop()
+            return
+        level = self.recorder.level
+        self.voice_win.set_level(level)
+        if self._detector and self._detector.feed(level, time.monotonic()):
+            self._finish_listening()
+
+    def _finish_listening(self) -> None:
+        self._voice_poll.stop()
         self.mic_btn.active = False
-        wav = self.recorder.stop()
-        self.recorder = None
-        self._set_state("thinking" if self._busy() else "idle")
-        self._status(t("transcribing") + "…", theme.TEXT)
+        rec, self.recorder = self.recorder, None
+        if rec is None:
+            return
+        wav = rec.stop()
+        heard = bool(self._detector and self._detector.heard)
+        self.voice_win.set_level(0)
+        if not heard:
+            self._voice_failed(t("didnt_hear"))
+            return
+        self.voice_win.set_state("transcribing", t("transcribing") + "…")
         s = self.settings
 
         def work():
@@ -492,17 +582,87 @@ class CommandBar(NeonPanel):
                 text = Transcriber(s.stt, s.stt_model, s.language, api_key=key).transcribe(wav)
             except Exception as e:
                 self.bridge.notice.emit(f"STT: {e}")
-                return
+                text = ""
             self.bridge.transcript.emit(text)
 
         threading.Thread(target=work, daemon=True).start()
 
+    def _voice_failed(self, msg: str) -> None:
+        if self._busy():
+            self._set_state(self.orb.state)
+            return
+        self.voice_win.set_state("error", msg)
+        QTimer.singleShot(1800, self._leave_compact)
+
     def _on_transcript(self, text: str) -> None:
-        if not self._busy():
-            self._set_state("idle")
-        if text:
-            self.input.setText(text)
-            self.submit()
+        if not text:
+            self._voice_failed(t("didnt_hear"))
+            return
+        if self._busy() and self.agent:
+            self.agent.add_note(text)
+            self._append("✎", text, theme.MAGENTA)
+            self._set_state(self.orb.state)
+            return
+        self.voice_win.set_state("thinking", _short(text, 40))
+        self.input.setText(text)
+        self.submit()
+        if not self._busy():  # task did not start (e.g. missing key)
+            self._leave_compact()
+
+    def _voice_stop_clicked(self) -> None:
+        if self.recorder:
+            self._voice_poll.stop()
+            self.mic_btn.active = False
+            self.recorder.stop()
+            self.recorder = None
+            self._leave_compact()
+        elif self._busy():
+            self.stop()
+        else:
+            self._leave_compact()
+
+    # ------------------------------------------------------------ keep our windows out of the agent's way
+    def _update_guard_rects(self) -> None:
+        rects = []
+        for w in (self, self.voice_win):
+            if w.isVisible() and not w.isMinimized():
+                g = w.frameGeometry()
+                dpr = (w.screen() or QGuiApplication.primaryScreen()).devicePixelRatio()
+                rects.append((int(g.left() * dpr), int(g.top() * dpr), int(g.right() * dpr), int(g.bottom() * dpr)))
+        self._guard_rects = rects
+
+    def _before_pointer(self, x: int, y: int) -> None:
+        """Worker thread: if the agent is about to click on one of our windows, move it away first."""
+        m = 12
+        if not any(lf - m <= x <= r + m and tp - m <= y <= b + m for lf, tp, r, b in self._guard_rects):
+            return
+        ev = threading.Event()
+        self._dodge_event = ev
+        self.bridge.dodge.emit(x, y)
+        ev.wait(0.8)
+
+    def _dodge(self, x: int, y: int) -> None:
+        for w in (self, self.voice_win):
+            if not w.isVisible():
+                continue
+            dpr = (w.screen() or QGuiApplication.primaryScreen()).devicePixelRatio()
+            lx, ly = x / dpr, y / dpr
+            g = w.frameGeometry().adjusted(-12, -12, 12, 12)
+            if not g.contains(int(lx), int(ly)):
+                continue
+            geo = (w.screen() or QGuiApplication.primaryScreen()).availableGeometry()
+            if ly < geo.center().y():
+                ny = geo.bottom() - w.height() - 16
+            else:
+                ny = geo.top() + 16
+            nx = w.x()
+            if w is self.voice_win:
+                nx = geo.left() + 16 if lx > geo.center().x() else geo.right() - w.width() - 16
+            w.move(nx, ny)
+        self._update_guard_rects()
+        ev = self._dodge_event
+        if ev:
+            QTimer.singleShot(120, ev.set)
 
     # ------------------------------------------------------------ hotkeys & settings
     def _start_hotkeys(self) -> None:
@@ -512,6 +672,7 @@ class CommandBar(NeonPanel):
             self._hotkeys = keyboard.GlobalHotKeys({
                 self.settings.hotkey_summon: self.bridge.summon.emit,
                 self.settings.hotkey_stop: self.bridge.stop.emit,
+                self.settings.hotkey_voice: self.bridge.voice.emit,
             })
             self._hotkeys.daemon = True
             self._hotkeys.start()

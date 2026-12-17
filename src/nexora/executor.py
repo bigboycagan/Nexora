@@ -36,8 +36,12 @@ class Executor:
         dry_run: bool = False,
         ask_user: Callable[[str], str] | None = None,
         action_delay: float = 0.35,
+        before_pointer: Callable[[int, int], None] | None = None,
     ):
         self.dry_run = dry_run
+        # Called with screen coordinates right before the mouse acts there, so the UI can move its
+        # own windows out of the way (they are hidden from screenshots, so the model can't see them).
+        self.before_pointer = before_pointer
         self.ask_user = ask_user or (lambda q: input(f"\n[Nexora asks] {q}\n> "))
         self.action_delay = action_delay
         self.log: list[str] = []
@@ -67,7 +71,13 @@ class Executor:
             return ActionResult(action, False, f"{type(e).__name__}: {e}")
 
     # ------------------------------------------------------------------
+    def _clear(self, *points: tuple[int, int]) -> None:
+        if self.before_pointer:
+            for x, y in points:
+                self.before_pointer(int(x), int(y))
+
     def _click_at(self, sx: int, sy: int, button: str = "left", clicks: int = 1) -> None:
+        self._clear((sx, sy))
         if self.dry_run:
             return
         self._pg.click(sx, sy, clicks=max(1, int(clicks)), interval=0.08, button=button)
@@ -115,6 +125,7 @@ class Executor:
     def _do_scroll(self, frame, elements, x, y, direction="down", amount=5):
         sx, sy = frame.to_screen(x, y)
         n = max(1, int(amount))
+        self._clear((sx, sy))
         if not self.dry_run:
             self._pg.moveTo(sx, sy)
             if direction in ("up", "down"):
@@ -125,6 +136,7 @@ class Executor:
 
     def _do_drag(self, frame, elements, x1, y1, x2, y2):
         a, b = frame.to_screen(x1, y1), frame.to_screen(x2, y2)
+        self._clear(a, b)
         if not self.dry_run:
             self._pg.moveTo(*a)
             self._pg.dragTo(*b, duration=0.4, button="left")
@@ -132,6 +144,7 @@ class Executor:
 
     def _do_move_mouse(self, frame, elements, x, y):
         sx, sy = frame.to_screen(x, y)
+        self._clear((sx, sy))
         if not self.dry_run:
             self._pg.moveTo(sx, sy, duration=0.1)
         return f"moved to ({sx},{sy})"

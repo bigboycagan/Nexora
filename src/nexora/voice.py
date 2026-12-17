@@ -13,6 +13,40 @@ import wave
 SAMPLE_RATE = 16000
 
 
+class EndpointDetector:
+    """Decides when the speaker has finished: speech was heard, then `silence` seconds of quiet.
+
+    Levels are normalised RMS values (0..1). The noise floor adapts to the room.
+    """
+
+    def __init__(self, silence: float = 1.2, max_wait: float = 8.0, max_total: float = 45.0):
+        self.silence = silence
+        self.max_wait = max_wait  # give up if nothing is said
+        self.max_total = max_total
+        self.noise = 0.01
+        self.heard = False
+        self.start: float | None = None
+        self.last_voice: float | None = None
+
+    def threshold(self) -> float:
+        return max(0.02, self.noise * 3.0)
+
+    def feed(self, level: float, now: float) -> bool:
+        """Feed one level reading; returns True when recording should stop."""
+        if self.start is None:
+            self.start = now
+        if level > self.threshold():
+            self.heard = True
+            self.last_voice = now
+        else:
+            self.noise = 0.95 * self.noise + 0.05 * level
+        if self.heard and self.last_voice is not None and now - self.last_voice >= self.silence:
+            return True
+        if not self.heard and now - self.start >= self.max_wait:
+            return True
+        return now - self.start >= self.max_total
+
+
 class Recorder:
     def __init__(self):
         import sounddevice  # noqa: F401  (fail early if voice extras are missing)
@@ -20,8 +54,10 @@ class Recorder:
         self._frames: list = []
         self._stream = None
         self._lock = threading.Lock()
+        self.level = 0.0  # latest normalised RMS, for animations and endpointing
 
     def start(self) -> None:
+        import numpy as np
         import sounddevice as sd
 
         self._frames = []
@@ -29,6 +65,8 @@ class Recorder:
         def cb(indata, frames, t, status):
             with self._lock:
                 self._frames.append(indata.copy())
+            rms = float(np.sqrt(np.mean((indata.astype(np.float32) / 32768.0) ** 2))) if len(indata) else 0.0
+            self.level = min(1.0, rms * 4.0)
 
         self._stream = sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="int16", callback=cb)
         self._stream.start()

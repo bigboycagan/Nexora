@@ -25,8 +25,11 @@ STRINGS = {
                       "tr": 'Ses için: pip install "nexora[voice]"'},
     "steps": {"en": "{n} steps · {s:.0f}s", "tr": "{n} adım · {s:.0f} sn"},
     "note_added": {"en": "Note sent to the agent", "tr": "Not ajana iletildi"},
-    "hint": {"en": "{summon} summon · {stop} stop · mouse to a corner = emergency stop",
-             "tr": "{summon} çağır · {stop} durdur · fare köşeye = acil durdurma"},
+    "hint": {"en": "{summon} summon · {voice} talk · {stop} stop · mouse to a corner = emergency stop",
+             "tr": "{summon} çağır · {voice} konuş · {stop} durdur · fare köşeye = acil durdurma"},
+    "listening_short": {"en": "Listening", "tr": "Dinliyorum"},
+    "didnt_hear": {"en": "I didn't catch that", "tr": "Duyamadım"},
+    "confirm_short": {"en": "Allow: {d}?", "tr": "İzin: {d}?"},
     # settings
     "settings": {"en": "Settings", "tr": "Ayarlar"},
     "provider": {"en": "Provider", "tr": "Sağlayıcı"},

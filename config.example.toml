@@ -17,6 +17,7 @@ action_delay = 0.35
 monitor = 1
 hotkey_summon = "<ctrl>+<alt>+<space>"
 hotkey_stop = "<ctrl>+<alt>+x"
+hotkey_voice = "<ctrl>+<alt>+v"   # talk: the orb appears and stops listening when you pause
 stt = "local"                # local (faster-whisper) | openai | off
 stt_model = "small"
 language = "tr"              # voice language; empty = auto-detect

@@ -8,7 +8,7 @@ and Nexora looks at the screen, then clicks, types and switches apps until the t
   **local model** through Ollama or LM Studio. Nothing goes through a Nexora server, because there isn't one.
 - **Fast on Windows:** besides the screenshot, Nexora reads the Windows UI Automation tree, so the model can
   click "[7] Button 'Save'" directly instead of guessing pixels. The model can also send several actions per turn.
-- **Voice:** hold 🎤 and speak. Speech-to-text runs locally with faster-whisper (CPU or NVIDIA GPU), or through
+- **Voice:** press `Ctrl+Alt+V` (or click 🎤) and just talk. Speech-to-text runs locally with faster-whisper (CPU or NVIDIA GPU), or through
   OpenAI.
 - **Safe by default:** actions that send, delete, buy or submit get a cancellable countdown (or a yes/no
   prompt). Press `Ctrl+Alt+X`, or slam the mouse into a screen corner, to stop at once. Nexora's own window is
@@ -76,6 +76,14 @@ helps them a lot, so keep it on.
   is in Turkish or English and follows your Windows language.
   Focus the bar from anywhere with `Ctrl+Alt+Space`. Type a task and press Enter, or hold 🎤 and speak.
   While a task runs you can type a correction ("no, the other file") and it is passed to the agent.
+- **Voice mode:** press `Ctrl+Alt+V` anywhere, or click 🎤. The bar steps aside and a small glowing orb
+  appears next to your pointer. The orb moves with your voice. It stops listening by itself when you pause,
+  then shows what the agent is doing until the task ends: thinking, acting, a countdown with ✓ / ✕ for risky
+  steps, then the result. The ✕ on the pill stops everything. If the agent is about to click where a Nexora
+  window sits, the window moves out of the way first.
+
+<p align="center"><img src="docs/img/voice.png" width="760" alt="Voice mode: listening, thinking, approval, done"></p>
+
 - **Command line:**
 
 ```powershell
@@ -151,7 +159,11 @@ Sonra `nexora setup` ile `ollama`'yı seç. Model araç çağırmıyorsa ⚙ Aya
 
 **Kullanım:** `nexora` (veya `Nexora.exe`) ekranın üstünde yarı saydam, neon kenarlı bir komut çubuğu açar.
 Soldaki çekirdek Nexora'nın ne yaptığını gösterir: düşünürken döner, dinlerken dalgalanır, onay beklerken geri
-sayar. Ajan kontrolü aldığında ekranın kenarları parlar. Arayüz Türkçedir. `Ctrl+Alt+Space` ile her
+sayar. Ajan kontrolü aldığında ekranın kenarları parlar. Arayüz Türkçedir.
+
+**Sesli mod:** her yerden `Ctrl+Alt+V`'ye bas ya da 🎤'ya tıkla ve konuş. Çubuk çekilir, farenin yanında
+sesine göre dalgalanan parlak bir küre çıkar. Sustuğunda dinlemeyi kendisi bırakır. Görev bitene kadar
+kürenin altındaki küçük etiket ajanın ne yaptığını gösterir; riskli adımlarda ✓ / ✕ ile onay verirsin. `Ctrl+Alt+Space` ile her
 yerden odaklanır. Görevi yaz ve Enter'a bas. İş sürerken yeni bir not yazarsan ajana iletilir.
 
 Lisans: MIT. Nexora bağımsız bir projedir; OpenAI veya başka bir şirketle bağlantısı yoktur.
