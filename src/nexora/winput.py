@@ -1,0 +1,74 @@
+"""Unicode typing on Windows via SendInput (pyautogui.write only handles ASCII)."""
+
+from __future__ import annotations
+
+import ctypes
+import sys
+import time
+
+IS_WINDOWS = sys.platform == "win32"
+
+if IS_WINDOWS:
+    from ctypes import wintypes
+
+    INPUT_KEYBOARD = 1
+    KEYEVENTF_KEYUP = 0x0002
+    KEYEVENTF_UNICODE = 0x0004
+    ULONG_PTR = ctypes.c_size_t
+
+    class KEYBDINPUT(ctypes.Structure):
+        _fields_ = [
+            ("wVk", wintypes.WORD),
+            ("wScan", wintypes.WORD),
+            ("dwFlags", wintypes.DWORD),
+            ("time", wintypes.DWORD),
+            ("dwExtraInfo", ULONG_PTR),
+        ]
+
+    class MOUSEINPUT(ctypes.Structure):
+        _fields_ = [
+            ("dx", wintypes.LONG),
+            ("dy", wintypes.LONG),
+            ("mouseData", wintypes.DWORD),
+            ("dwFlags", wintypes.DWORD),
+            ("time", wintypes.DWORD),
+            ("dwExtraInfo", ULONG_PTR),
+        ]
+
+    class _INPUTUNION(ctypes.Union):
+        _fields_ = [("ki", KEYBDINPUT), ("mi", MOUSEINPUT)]
+
+    class INPUT(ctypes.Structure):
+        _fields_ = [("type", wintypes.DWORD), ("u", _INPUTUNION)]
+
+    _SendInput = ctypes.windll.user32.SendInput
+    _SendInput.argtypes = (wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int)
+    _SendInput.restype = wintypes.UINT
+
+
+def _utf16_units(text: str) -> list[int]:
+    data = text.encode("utf-16-le")
+    return [int.from_bytes(data[i : i + 2], "little") for i in range(0, len(data), 2)]
+
+
+def type_unicode(text: str, interval: float = 0.0) -> None:
+    if not IS_WINDOWS:
+        raise RuntimeError("type_unicode is Windows-only")
+    text = text.replace("\r\n", "\n")
+    for ch in text:
+        if ch == "\n":
+            import pyautogui
+
+            pyautogui.press("enter")
+            continue
+        units = _utf16_units(ch)
+        events = []
+        for unit in units:
+            for flags in (KEYEVENTF_UNICODE, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP):
+                inp = INPUT(type=INPUT_KEYBOARD)
+                inp.u.ki = KEYBDINPUT(0, unit, flags, 0, 0)
+                events.append(inp)
+        arr = (INPUT * len(events))(*events)
+        _SendInput(len(events), arr, ctypes.sizeof(INPUT))
+        if interval:
+            time.sleep(interval)

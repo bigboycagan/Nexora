@@ -1,0 +1,24 @@
+# Copy to %APPDATA%\Nexora\config.toml (or run `nexora setup`).
+# API keys never go in this file: use `nexora setup`, the ⚙ Settings window,
+# or an environment variable (OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY).
+
+provider = "ollama"          # openai | anthropic | gemini | openrouter | ollama | lmstudio | custom
+model = "qwen3-vl:8b"        # empty = the provider's default
+base_url = ""                # empty = the provider's default
+tool_mode = "tools"          # "json" for local models that don't support tool calling
+max_steps = 40
+screenshot_max_side = 1366   # smaller = faster/cheaper, larger = sharper
+keep_screenshots = 2
+use_accessibility = true     # send the Windows UI Automation element list (faster, more precise)
+max_elements = 120
+approval = "countdown"       # countdown | ask | never  (for send/delete/buy/... actions)
+countdown_seconds = 3.0
+action_delay = 0.35
+monitor = 1
+hotkey_summon = "<ctrl>+<alt>+<space>"
+hotkey_stop = "<ctrl>+<alt>+x"
+stt = "local"                # local (faster-whisper) | openai | off
+stt_model = "small"
+language = "tr"              # voice language; empty = auto-detect
+speak_replies = false
+temperature = 0.2
